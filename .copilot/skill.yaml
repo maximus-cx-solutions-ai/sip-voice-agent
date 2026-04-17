@@ -1,0 +1,121 @@
+name: sip-voice-agent
+description: |
+  Deploy a low-latency AI voice agent that replaces Amazon Connect flows.
+  Callers dial a phone number and instantly connect to an AI agent powered by AWS services (Transcribe, Bedrock, Polly).
+  Achieves ~700ms response latency vs 3-6s with traditional IVR.
+
+triggers:
+  - voice agent
+  - phone agent  
+  - sip agent
+  - call center
+  - ivr replacement
+  - amazon connect alternative
+  - speech to speech
+  - voice ai
+
+prerequisites:
+  - aws_cli: AWS CLI configured with credentials
+  - aws_permissions: IAM permissions for EC2, Chime SDK Voice, Bedrock, Transcribe, Polly
+  - bedrock_access: Model access requested in AWS Bedrock console
+
+setup_steps:
+  - name: "Request Bedrock Model Access"
+    description: "Go to AWS Console → Bedrock → Model Access → Request access to Claude models"
+    manual: true
+  
+  - name: "Create VPC and Security Group"
+    script: infrastructure/create-vpc.sh
+    outputs:
+      - VPC_ID
+      - SUBNET_ID
+      - SECURITY_GROUP_ID
+  
+  - name: "Launch EC2 Instance"  
+    script: infrastructure/create-ec2.sh
+    depends_on: ["Create VPC and Security Group"]
+    outputs:
+      - INSTANCE_ID
+      - ELASTIC_IP
+      - KEY_FILE
+  
+  - name: "Create Chime Voice Connector"
+    script: infrastructure/create-chime.sh
+    depends_on: ["Launch EC2 Instance"]
+    outputs:
+      - VOICE_CONNECTOR_ID
+      - PHONE_NUMBER
+  
+  - name: "Bootstrap EC2"
+    script: ec2-setup/bootstrap.sh
+    depends_on: ["Create Chime Voice Connector"]
+    run_on: ec2
+  
+  - name: "Start Services"
+    command: "docker compose up -d --build"
+    depends_on: ["Bootstrap EC2"]
+    run_on: ec2
+
+configuration:
+  aws_region:
+    description: "AWS region for deployment"
+    default: "us-west-2"
+    type: string
+  
+  instance_type:
+    description: "EC2 instance type"
+    default: "t3.large"
+    type: string
+    options: ["t3.medium", "t3.large", "t3.xlarge", "c6i.large", "c6i.xlarge"]
+  
+  bedrock_model:
+    description: "Bedrock model for LLM"
+    default: "us.anthropic.claude-sonnet-4-6"
+    type: string
+    options:
+      - "us.anthropic.claude-sonnet-4-6"
+      - "us.anthropic.claude-3-5-haiku-20241022-v1:0"
+      - "us.anthropic.claude-3-7-sonnet-20250219-v1:0"
+  
+  agent_type:
+    description: "Pre-built agent template"
+    default: "bank"
+    type: string
+    options: ["bank", "pizza", "appointment", "custom"]
+  
+  agent_name:
+    description: "Name of the AI agent"
+    default: "Clarissa"
+    type: string
+  
+  business_name:
+    description: "Name of your business"
+    default: "First National Bank"
+    type: string
+
+outputs:
+  phone_number: "Inbound phone number to call"
+  ec2_ip: "EC2 instance public IP"
+  ssh_command: "SSH command to access EC2"
+
+teardown:
+  script: infrastructure/teardown.sh
+
+examples:
+  - name: "Banking Agent"
+    file: examples/bank-agent.py
+    description: "Customer service for checking balances, transfers, card management"
+  
+  - name: "Pizza Ordering"
+    file: examples/pizza-agent.py
+    description: "Take pizza orders over the phone"
+  
+  - name: "Appointment Scheduling"
+    file: examples/appointment-agent.py
+    description: "Schedule, check, and cancel appointments"
+
+documentation:
+  architecture: docs/ARCHITECTURE.md
+  customization: docs/CUSTOMIZATION.md
+  troubleshooting: docs/TROUBLESHOOTING.md
+  production: docs/PRODUCTION.md
